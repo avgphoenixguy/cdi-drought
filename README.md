@@ -197,7 +197,7 @@ python download_fusion_cdi.py --help
 Choose a different output file:
 
 ```bash
-python download_fusion_cdi.py --output "D:\\Reports\\Fusion_CDI_Branch_Wise.xlsx"
+python download_fusion_cdi.py --output "D:\Reports\Fusion_CDI_Branch_Wise.xlsx"
 ```
 
 On macOS/Linux, replace the Windows path with a valid local path. Use the same output path for each weekly run if you want previous-category carry-forward.
