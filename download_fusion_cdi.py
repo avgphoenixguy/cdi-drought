@@ -998,3 +998,223 @@ def build_workbook(
             cell.fill = PatternFill("solid", fgColor="FCE5CD")
         elif value == "Low":
             cell.fill = PatternFill("solid", fgColor="D9EAD3")
+        elif value == "Data Review Required":
+            cell.fill = PatternFill("solid", fgColor="FFF2CC")
+        for col_idx in range(14, 37):
+            ws.cell(row_idx, col_idx).number_format = "0.000"
+
+    # District Data & Quality: one row per latest matched Fusion district.
+    district_ws = wb.create_sheet("District Data & Quality")
+    district_headers = [
+        "State", "Latest IDM District", "LGD Code", "Fusion Branch Count",
+        "Current CDI Mean", "% Area No Drought", "% Area D0", "% Area D1",
+        "% Area D2", "% Area D3", "% Area D4", "% Area D0-D4", "% Area D2-D4",
+        "Grid Data Availability (%)", "Valid Raster Nodes", "Mapped Raster Nodes",
+        "CDI Grid Cells (0.25°)", "Historical Trend Screen",
+        "CDI Change vs 4 Previous Observations", "Drought-Area Change (in pp)",
+        "SPI 3-Month Mean", "SRI 3-Month Mean", "SSMI 3-Month Mean",
+        "CDI Forecast 7-Day Mean", "CDI Forecast 7-Day % Area D0-D4",
+        "CDI Forecast 7-Day % Area D2-D4", "CDI Forecast 15-Day Mean",
+        "CDI Forecast 15-Day % Area D0-D4", "CDI Forecast 15-Day % Area D2-D4",
+        "CDI Forecast 30-Day Mean", "CDI Forecast 30-Day % Area D0-D4",
+        "CDI Forecast 30-Day % Area D2-D4", "Drought Risk Category",
+        "Data Quality Flag",
+    ]
+    district_ws.append(district_headers)
+    for key in sorted(district_rollup):
+        d = district_rollup[key]
+        f7, f15, f30 = d["forecast_7"], d["forecast_15"], d["forecast_30"]
+        district_ws.append([
+            d["state"], d["district"], d.get("lgd"), d["branch_count"],
+            d["current_cdi_mean"], d["none_pct"], d["d0_pct"], d["d1_pct"],
+            d["d2_pct"], d["d3_pct"], d["d4_pct"], d["d0_d4_pct"], d["d2_d4_pct"],
+            d["grid_availability_pct"], d["valid_nodes"], d["mapped_nodes"], d["grid_cells"],
+            d["historical_trend"], d["cdi_change_4_obs"], d["drought_area_change_pp"],
+            d["spi_3m_mean"], d["sri_3m_mean"], d["ssmi_3m_mean"],
+            f7["mean"], f7["d0_d4"], f7["d2_d4"],
+            f15["mean"], f15["d0_d4"], f15["d2_d4"],
+            f30["mean"], f30["d0_d4"], f30["d2_d4"],
+            d["risk_category"], d["data_quality_flag"],
+        ])
+    style_header(district_ws)
+    district_ws.freeze_panes = "A2"
+    district_ws.auto_filter.ref = f"A1:{get_column_letter(district_ws.max_column)}{district_ws.max_row}"
+    district_ws.sheet_view.showGridLines = False
+    add_excel_table(district_ws, "FusionDistrictQuality")
+    set_column_widths(district_ws, {
+        "A": 20, "B": 28, "C": 12, "D": 18, "E": 15, "F": 16, "G": 12,
+        "H": 12, "I": 12, "J": 12, "K": 12, "L": 14, "M": 14, "N": 20,
+        "O": 16, "P": 16, "Q": 18, "R": 26, "S": 22, "T": 20, "U": 16,
+        "V": 16, "W": 16, "X": 18, "Y": 18, "Z": 18, "AA": 18, "AB": 18,
+        "AC": 18, "AD": 18, "AE": 18, "AF": 18, "AG": 22, "AH": 22,
+    })
+
+    # Mapping Review is kept separate from the main sheet so the familiar branch
+    # template stays clean, while employees can resolve unverified/proxy mappings.
+    review_ws = wb.create_sheet("Mapping Review")
+    review_headers = list(mapping_review[0].keys()) if mapping_review else [
+        "Branch Code", "Branch with Code", "State", "Portfolio District",
+        "Previous Crosswalk District", "Latest IDM District Used", "Original Mapping Status",
+        "Original Mapping Method", "District Mapping Basis", "Mapping Note",
+        "Indicative Parent/Current-District Risk", "Branch Risk Category in Main Sheet", "Data Quality Flag",
+    ]
+    review_ws.append(review_headers)
+    for row in mapping_review:
+        review_ws.append([workbook_value(row.get(header)) for header in review_headers])
+    style_header(review_ws)
+    review_ws.freeze_panes = "A2"
+    review_ws.sheet_view.showGridLines = False
+    if mapping_review:
+        review_ws.auto_filter.ref = f"A1:{get_column_letter(review_ws.max_column)}{review_ws.max_row}"
+        add_excel_table(review_ws, "FusionMappingReview")
+    set_column_widths(review_ws, {
+        "A": 13, "B": 26, "C": 20, "D": 24, "E": 25, "F": 26,
+        "G": 28, "H": 32, "I": 34, "J": 48, "K": 28, "L": 30, "M": 22,
+    })
+
+    # Run Info gives employees a self-contained hand-off note and source trail.
+    info_ws = wb.create_sheet("Run Info")
+    info_ws.append(["Item", "Value"])
+    info_rows = [
+        ("Workbook purpose", "One consolidated branch-level CDI workbook for Fusion Finance branches across all mapped states."),
+        ("IDM release date", current_label),
+        ("Historical comparison date", previous_date.strftime("%d %b %Y") + " (four weekly observations earlier)"),
+        ("Fusion branch rows", len(branch_rows)),
+        ("Fusion matched districts", len(district_rollup)),
+        ("Fusion states downloaded", source_info.get("state_count")),
+        ("Rows requiring mapping/data review", len(mapping_review)),
+        ("POS / CE / PAR fields", "Intentionally left blank for employees to populate from the relevant portfolio source."),
+        ("Grid method", "IDM 0.25° CDI grid sampled at the IDM 0.0625° district raster nodes. Each raster node is assigned to the nearest 0.25° CDI grid coordinate using Python round(), matching the IDM district builder."),
+        ("CDI classes", "CDI > -0.5: No D0-D4; > -0.8: D0; > -1.3: D1; > -1.6: D2; > -2.0: D3; otherwise D4."),
+        ("Trend screen", "Compared with the fourth prior weekly observation: DETERIORATING if ΔCDI ≤ -0.20 OR D0-D4 share rises by at least 10 pp; IMPROVING if ΔCDI ≥ +0.20 OR D0-D4 share falls by at least 10 pp; MIXED if both; otherwise STABLE_OR_SMALL_CHANGE."),
+        ("High risk", "D0-D4 ≥ 50% AND D2-D4 ≥ 20%; OR mean CDI ≤ -1.6; OR mean CDI ≤ -1.3 with DETERIORATING trend."),
+        ("Medium risk", "D0-D4 ≥ 30% AND D2-D4 ≥ 10%; OR DETERIORATING trend. Applied only after the data-quality gate."),
+        ("Low risk", "Does not meet High or Medium criteria, with acceptable data support."),
+        ("Data quality gate", "Fewer than 3 distinct valid 0.25° CDI grid cells, missing CDI metrics, no district match, or an unresolved/provisional parent-district fallback results in Data Review Required. The 3-cell rule is a project screening rule, not an official IDM threshold."),
+        ("Proxy handling", "If the current Portfolio District matches a current IDM district, that current district is used. If the script must fall back to a previous parent-district proxy, the main-sheet risk remains Data Review Required and the record appears on Mapping Review."),
+        ("Previous category", "On the first run, the Previous Risk column is populated from the embedded branch mapping baseline. On later runs, it carries forward the prior workbook's current category when the release date advances."),
+        ("Branch mapping source", "Embedded 01_Branch_Level_Mapping.csv fields. POS, loan counts and PAR fields are deliberately excluded from the embedded mapping."),
+        ("IDM data download page", IDM_DOWNLOAD_PAGE),
+        ("IDM district-grid method source", IDM_METHOD_SOURCE),
+        ("IDM source repository", "https://github.com/wcl-iitgn/IndianDroughtMonitor"),
+        ("IDM licence / attribution", "Creative Commons Attribution 4.0 International (CC BY 4.0). Attribute Water and Climate Lab, IIT Gandhinagar, India Drought Monitor."),
+        ("Run timestamp", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        ("Refresh instructions", "Run: python download_fusion_cdi.py. To use a refreshed branch map: python download_fusion_cdi.py --mapping branch_mapping.csv. Keep this output workbook in the same folder between weekly runs so the previous risk category carries forward."),
+    ]
+    for item in info_rows:
+        info_ws.append(list(item))
+    style_header(info_ws)
+    info_ws.freeze_panes = "A2"
+    info_ws.sheet_view.showGridLines = False
+    set_column_widths(info_ws, {"A": 30, "B": 120})
+    for row_idx in range(2, info_ws.max_row + 1):
+        info_ws.cell(row_idx, 2).alignment = Alignment(vertical="top", wrap_text=True)
+        info_ws.row_dimensions[row_idx].height = 34
+
+    # First sheet is active when workbook opens.
+    wb.active = 0
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(output_path)
+
+
+def self_test() -> None:
+    assert classify_cdi(0.0) == "none"
+    assert classify_cdi(-0.5) == "d0"
+    assert classify_cdi(-0.8) == "d1"
+    assert classify_cdi(-1.3) == "d2"
+    assert classify_cdi(-1.6) == "d3"
+    assert classify_cdi(-2.0) == "d4"
+    assert historical_trend(-1.0, -0.7, 60.0, 40.0)[0] == "DETERIORATING"
+    assert historical_trend(-0.5, -0.8, 20.0, 40.0)[0] == "IMPROVING"
+    assert risk_category(-1.7, 35, 12, "STABLE_OR_SMALL_CHANGE", 5)[0] == "High"
+    assert risk_category(-1.0, 40, 15, "STABLE_OR_SMALL_CHANGE", 5)[0] == "Medium"
+    assert risk_category(0.1, 10, 0, "STABLE_OR_SMALL_CHANGE", 2)[0] == "Data Review Required"
+    assert name_key("Jammu & Kashmir") == name_key("Jammu and Kashmir")
+    assert name_key("S.A.S. Nagar") == name_key("SAS Nagar")
+    log("Self-test passed.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Download latest IDM CDI data and build the Fusion branch-level Excel workbook.")
+    parser.add_argument("--mapping", type=Path, default=None, help="Optional refreshed branch_mapping.csv. If omitted, the embedded 1,477-row mapping is used.")
+    parser.add_argument("--output", type=Path, default=None, help=f"Output workbook path (default: script folder/{OUTPUT_NAME}).")
+    parser.add_argument("--self-test", action="store_true", help="Run local logic checks without downloading files.")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return 0
+
+    script_dir = Path(__file__).resolve().parent
+    output_path = (args.output or (script_dir / OUTPUT_NAME)).expanduser().resolve()
+    mapping_path = args.mapping.expanduser().resolve() if args.mapping else None
+    mapping = load_mapping(mapping_path)
+
+    log("Downloading the IDM release index and national weekly time series")
+    state_index = fetch_json("data/districts/index.json")
+    timeseries_text = download_text("data/India_Drought_Area_Timeseries.txt")
+    weekly_dates = parse_timeseries_dates(timeseries_text)
+    current_date = weekly_dates[-1]
+    previous_date = weekly_dates[-5]
+    index_date_text = state_index.get("week_ending")
+    if index_date_text:
+        index_date = date.fromisoformat(index_date_text)
+        if index_date != current_date:
+            raise RuntimeError(
+                f"IDM source release mismatch: district index says {index_date}, but national time series says {current_date}. "
+                "No workbook was generated, to avoid mixing release dates. Try again when IDM files are aligned."
+            )
+    log(f"Latest IDM release: {current_date.isoformat()} (trend comparison: {previous_date.isoformat()})")
+
+    files = {
+        "current": "data/Current_CDI.txt",
+        "previous": f"data/Drough_TS/CDI_{grid_date_text(previous_date)}.txt",
+        "forecast_7": "data/Future_CDI_7day.txt",
+        "forecast_15": "data/Future_CDI_15day.txt",
+        "forecast_30": "data/Future_CDI_30day.txt",
+        "spi": "data/SPI_3month.txt",
+        "sri": "data/SRI_3month.txt",
+        "ssmi": "data/SSMI_3month.txt",
+    }
+    grids: dict[str, dict[tuple[float, float], float]] = {}
+    for key, remote_path in files.items():
+        grids[key] = load_numeric_grid(download_text(remote_path), key)
+
+    log("Computing district indicators from the downloaded IDM raster-node maps")
+    district_metrics, source_info = collect_all_district_metrics(mapping, state_index, grids)
+    branch_rows, mapping_review, district_rollup = map_branch_rows(mapping, state_index, district_metrics)
+
+    # Mapping rows are kept in source order, and branch_rows are generated one for
+    # one in the same order. This makes the baseline risk carry-forward deterministic.
+    matched = sum(1 for row in branch_rows if row.get("Matched District Metric"))
+    review_count = sum(1 for row in branch_rows if row.get("Drought Risk Category") == "Data Review Required")
+    risk_counts = Counter(row.get("Drought Risk Category") for row in branch_rows)
+    log(f"Branch rows: {len(branch_rows):,}; mapped to current IDM districts: {matched:,}; review required: {review_count:,}")
+    log("Risk categories: " + ", ".join(f"{key}: {value:,}" for key, value in sorted(risk_counts.items())))
+
+    build_workbook(
+        branch_rows=branch_rows,
+        mapping=mapping,
+        mapping_review=mapping_review,
+        district_rollup=district_rollup,
+        current_date=current_date,
+        previous_date=previous_date,
+        output_path=output_path,
+        mapping_path=mapping_path,
+        source_info=source_info,
+    )
+    log(f"Excel generated: {output_path}")
+    log("Main sheet: Fusion CDI Branch wise | Supporting tabs: District Data & Quality, Mapping Review, Run Info")
+    log("POS, CE and other portfolio performance fields are intentionally blank.")
+    log("Attribution: Water and Climate Lab, IIT Gandhinagar, India Drought Monitor (CC BY 4.0).")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        raise SystemExit("Interrupted by user.")
+    except Exception as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        print("No workbook should be treated as current unless this run completes successfully.", file=sys.stderr)
+        raise SystemExit(1)
